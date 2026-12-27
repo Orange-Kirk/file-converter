@@ -56,9 +56,11 @@ class FakeWhisper:
         self.model = model
         self.segments = segments
         self.hotwords: object = "not asked"
+        self.sees_its_last_lines: object = "not asked"
 
     def transcribe(self, path: str, **kwargs: object) -> tuple:
         self.hotwords = kwargs.get("hotwords")
+        self.sees_its_last_lines = kwargs.get("condition_on_previous_text")
         return iter(self.segments), SimpleNamespace(duration=6.0)
 
 
@@ -122,13 +124,13 @@ def test_hint_words_are_the_names_on_screen_most_seen_first() -> None:
     ]
 
     # "Power" is left out because "power" also appears, and "Moisey’s" counts as Moisey.
-    assert mp4_md._hint_words(shown) == "Moisey Kirsten Welcome Demyon Plekhov"
+    assert mp4_md._hint_words(shown) == "Moisey. Kirsten. Welcome. Demyon. Plekhov."
 
 
 def test_hint_words_skip_short_words_and_stop_at_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mp4_md, "MAX_HINT_WORDS", 2)
 
-    assert mp4_md._hint_words([(0.0, "Q3 Ann Alpha Bravo Charlie")]) == "Alpha Bravo"
+    assert mp4_md._hint_words([(0.0, "Q3 Ann Alpha Bravo Charlie")]) == "Alpha. Bravo."
 
 
 def test_there_are_no_hint_words_without_screen_text() -> None:
@@ -147,7 +149,8 @@ def test_names_on_screen_are_handed_to_whisper_as_hints(
 
     mp4_md.convert_mp4_to_markdown("base", input_dir, output_dir)
 
-    assert whispers[0].hotwords == "Kirsten Moisey Demyon Plekhov"
+    assert whispers[0].hotwords == "Kirsten. Moisey. Demyon. Plekhov."
+    assert whispers[0].sees_its_last_lines is False
 
 
 def test_whisper_gets_no_hints_when_nothing_is_on_screen(
@@ -160,6 +163,7 @@ def test_whisper_gets_no_hints_when_nothing_is_on_screen(
     mp4_md.convert_mp4_to_markdown("base", input_dir, output_dir)
 
     assert whispers[0].hotwords is None
+    assert whispers[0].sees_its_last_lines is True
 
 
 def test_a_frame_is_read_line_by_line(monkeypatch: pytest.MonkeyPatch) -> None:

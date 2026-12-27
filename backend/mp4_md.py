@@ -140,7 +140,8 @@ def _hint_words(shown: list[tuple[float, str]]) -> str:
             counts[word.lower()] += 1
     # sorted is stable, so words seen equally often stay in the order they first appeared
     ranked = sorted(counts, key=lambda key: -counts[key])
-    return " ".join(forms[key] for key in ranked[:MAX_HINT_WORDS])
+    # Whisper copies how its hints are punctuated, so each word is written as a sentence
+    return " ".join(f"{forms[key]}." for key in ranked[:MAX_HINT_WORDS])
 
 
 def _speech(
@@ -153,7 +154,10 @@ def _speech(
     """What was said, as (seconds, text) for each stretch of speech Whisper found. `hints` are
     words it should spell the way they are written there, or "" for none. Progress is reported
     from `start_percent` up to 100."""
-    segments, info = whisper.transcribe(str(path), vad_filter=True, hotwords=hints or None)
+    # With hints, Whisper given its own last lines can get stuck repeating a made-up one
+    segments, info = whisper.transcribe(
+        str(path), vad_filter=True, hotwords=hints or None, condition_on_previous_text=not hints
+    )
     said = []
     for segment in segments:
         if segment.text.strip():
