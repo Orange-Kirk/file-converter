@@ -1138,6 +1138,56 @@ def _stage_images(images: list[UploadFile], folder: Path) -> JSONResponse | None
     return None
 
 
+@contextmanager
+def _open_pdf(path: Path) -> Iterator[fitz.Document]:
+    """The PDF at `path`. A ValueError worded for the user when it can't be read."""
+    try:
+        with fitz.open(path) as doc:
+            if doc.is_encrypted and not doc.authenticate(""):
+                raise ValueError("This PDF is password protected.")
+            yield doc
+    except RuntimeError:  # PyMuPDF's errors for a broken file subclass it
+        raise ValueError("This file could not be read as a PDF.") from None
+
+
+def _parse_pages(pages: str, page_count: int) -> list[int]:
+    """The page numbers that `3-7` or `1,4,6-8` picks, in page order, each one once.
+
+    A ValueError worded for the user when it isn't a range or goes past `page_count`.
+    """
+    picked: set[int] = set()
+    for part in pages.split(","):
+        match = re.fullmatch(r"\s*(\d+)\s*(?:-\s*(\d+)\s*)?", part)
+        first = int(match[1]) if match else 0
+        last = int(match[2] or first) if match else 0
+        if not 1 <= first <= last:
+            raise ValueError(f"'{pages}' is not a page range. Write it like 3-7 or 1,4,6-8.")
+        if last > page_count:
+            raise ValueError(f"There is no page {last}, this PDF only goes up to page {page_count}.")
+        picked.update(range(first, last + 1))
+    return sorted(picked)
+
+
+def _keep_pages(staged: Path, pages: str, scratch: Path) -> list[int]:
+    """Cut the staged PDF down to the picked pages, so every converter sees only those.
+
+    Returns their numbers in the original PDF. `scratch` is a free path on the same disk,
+    since PyMuPDF can't save over the file it has open. Raises ValueError like _parse_pages.
+    """
+    with _open_pdf(staged) as doc:
+        picked = _parse_pages(pages, doc.page_count)
+        doc.select([number - 1 for number in picked])
+        doc.save(scratch, garbage=3)  # garbage drops what only the other pages used
+    scratch.replace(staged)
+    return picked
+
+
+# The end of a page image's name, `_page2.png`.
+_PAGE_SUFFIX = re.compile(r"_page(\d+)(?=\.\w+$)")
+
+_PAGES_NEED_PDF = "Only a PDF can be converted by page range."
+
+
 @app.post("/api/detect")
 def detect(file: UploadFile = File(...)):
     """Report whether an upload's contents match the extension on its name.
@@ -1163,10 +1213,16 @@ def detect(file: UploadFile = File(...)):
 
 
 @app.post("/api/estimate")
-def estimate(file: UploadFile = File(...), target: str = Form(...), model: str | None = Form(None)):
+def estimate(
+    file: UploadFile = File(...),
+    target: str = Form(...),
+    model: str | None = Form(None),
+    pages: str | None = Form(None),
+):
     """The low and high cost of a paid (OpenAI or Claude) conversion, asked before it runs.
 
-    Takes no job slot, since it runs no converter. A JPG is one page.
+    Takes no job slot, since it runs no converter. A JPG is one page. `pages` is the same
+    range /api/convert takes, and only those pages are counted.
     """
     conv = BY_TARGET_ID.get(target)
     if conv is None or conv.provider not in CLOUD_MODELS:
@@ -1182,7 +1238,11 @@ def estimate(file: UploadFile = File(...), target: str = Form(...), model: str |
             f"It accepts: {', '.join(conv.source_exts)}",
         )
 
-    pages = 1
+    pages = (pages or "").strip()
+    if pages and ext != ".pdf":
+        return _error(_PAGES_NEED_PDF)
+
+    page_count = 1
     if ext == ".pdf":
         with job_workspace() as (_job_dir, job_in, _job_out):
             staged = job_in / "file.pdf"
@@ -1191,15 +1251,13 @@ def estimate(file: UploadFile = File(...), target: str = Form(...), model: str |
             ):
                 return problem
             try:
-                with fitz.open(staged) as doc:
-                    if doc.is_encrypted and not doc.authenticate(""):
-                        return _error("This PDF is password protected.")
-                    pages = doc.page_count
-            except RuntimeError:  # PyMuPDF's errors for a broken file subclass it
-                return _error("This file could not be read as a PDF.")
+                with _open_pdf(staged) as doc:
+                    page_count = len(_parse_pages(pages, doc.page_count)) if pages else doc.page_count
+            except ValueError as problem:
+                return _error(str(problem))
 
-    low, high = cost_estimate.estimate(model, pages, handwriting=conv.script == "Handwriting")
-    return {"pages": pages, "low": low, "high": high}
+    low, high = cost_estimate.estimate(model, page_count, handwriting=conv.script == "Handwriting")
+    return {"pages": page_count, "low": low, "high": high}
 
 
 @app.post("/api/convert")
@@ -1210,7 +1268,13 @@ def convert(
     job_id: str | None = Form(None),
     images: list[UploadFile] | None = File(None),
     skip_pictures: bool = Form(False),
+    pages: str | None = Form(None),
 ):
+    """Convert one upload and send the result back, zipped when it is several files.
+
+    `pages` limits a PDF to some of its pages, written like `3-7` or `1,4,6-8`. Empty means
+    all of them.
+    """
     conv = BY_TARGET_ID.get(target)
     if conv is None:
         return _error(f"Unknown conversion '{target}'.")
@@ -1231,6 +1295,10 @@ def convert(
             f"'{conv.label}' does not accept {ext or 'files with no extension'}.",
             f"It accepts: {', '.join(conv.source_exts)}",
         )
+
+    pages = (pages or "").strip()
+    if pages and ext != ".pdf":
+        return _error(_PAGES_NEED_PDF)
 
     missing = missing_deps(conv.requires)
     if missing:
@@ -1262,6 +1330,17 @@ def convert(
             return problem
         if problem := _stage_images(images or [], job_in):
             return problem
+
+        picked: list[int] = []
+        if pages:
+            try:
+                picked = _keep_pages(staged, pages, job_dir / "picked.pdf")
+            except ValueError as problem:
+                return _error(str(problem))
+            # The UI replaces a result with a new one of the same name, so the range goes in
+            # the name. Cut short, since a long list of pages can pass the filename limit.
+            label = "".join(pages.split())[:40]
+            stem += f"_page{picked[0]}" if len(picked) == 1 else f"_pages{label}"
 
         if job_id:
             _JOB_QUEUED.add(job_id)
@@ -1303,7 +1382,10 @@ def convert(
                 result_file = job_dir / "result.zip"
                 with zipfile.ZipFile(result_file, "w", zipfile.ZIP_DEFLATED) as archive:
                     for path in produced:
-                        archive.write(path, path.relative_to(job_out))
+                        name = str(path.relative_to(job_out))
+                        if picked:  # the converter counted from 1, put the PDF's own numbers back
+                            name = _PAGE_SUFFIX.sub(lambda m: f"_page{picked[int(m[1]) - 1]}", name)
+                        archive.write(path, name)
                 filename = f"{stem}.zip"
                 media_type = "application/zip"
 
