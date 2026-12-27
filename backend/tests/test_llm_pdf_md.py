@@ -19,11 +19,16 @@ import llm_pdf_md
 
 
 # --- helpers -------------------------------------------------------------------------
-def _make_pdf(path: Path, pages: int = 1, width: float = 595, height: float = 842) -> None:
-    """Write a real, minimal PDF with `pages` blank pages (A4 unless sized), so fitz can open it for real."""
+def _make_pdf(
+    path: Path, pages: int = 1, width: float = 595, height: float = 842, blank_first: bool = False
+) -> None:
+    """Write a real, minimal PDF with `pages` pages of text (A4 unless sized), after a blank one
+    if `blank_first`, so fitz can open it for real."""
     doc = fitz.open()
+    if blank_first:
+        doc.new_page()
     for _ in range(pages):
-        doc.new_page(width=width, height=height)
+        doc.new_page(width=width, height=height).insert_text((72, 72), "text")
     doc.save(path)
     doc.close()
 
@@ -152,6 +157,41 @@ def test_local_skips_a_page_that_fails_and_keeps_converting_the_rest(
     assert markdown == "Page 1 content\n\nPage 3 content"
     assert len(calls) == 3
     assert "Converted 1 file(s)" in summary
+
+
+def test_local_does_not_send_a_blank_page_to_the_model(
+    work_dirs, ollama_reachable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    input_dir, output_dir = work_dirs
+    _make_pdf(input_dir / "doc.pdf", blank_first=True)
+    calls: list[dict] = []
+
+    def fake_post(url, json, timeout):
+        calls.append(json)
+        return FakeResponse({"message": {"content": "Page content"}})
+
+    monkeypatch.setattr(llm_pdf_md.requests, "post", fake_post)
+
+    llm_pdf_md.convert_pdf_to_markdown_local("qwen3.5:9b", input_dir, output_dir)
+
+    assert len(calls) == 1
+    assert (output_dir / "doc.md").read_text(encoding="utf-8").strip() == "Page content"
+
+
+def test_local_reports_the_model_error_when_the_only_other_page_is_blank(
+    work_dirs, ollama_reachable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    input_dir, output_dir = work_dirs
+    _make_pdf(input_dir / "doc.pdf", blank_first=True)
+
+    def fake_post(url, json, timeout):
+        raise requests.exceptions.ReadTimeout("timed out")
+
+    monkeypatch.setattr(llm_pdf_md.requests, "post", fake_post)
+
+    summary = llm_pdf_md.convert_pdf_to_markdown_local("qwen3.5:9b", input_dir, output_dir)
+
+    assert "timed out" in summary
 
 
 def test_local_stops_after_the_current_page_when_cancelled(

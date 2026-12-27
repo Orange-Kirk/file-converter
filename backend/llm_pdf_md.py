@@ -283,8 +283,10 @@ def _convert_pdf_local(
     prompt = f"{_PAGE_PROMPT} {_SKIP_PICTURES_PROMPT}" if skip_pictures else _PAGE_PROMPT
 
     def convert_page(page: fitz.Page) -> str:
-        png_bytes = page.get_pixmap(dpi=local_page_dpi(page)).tobytes("png")
-        image_b64 = base64.standard_b64encode(png_bytes).decode("ascii")
+        pixmap = page.get_pixmap(dpi=local_page_dpi(page))
+        if pixmap.is_unicolor:  # a blank page, small models make up text for it or never finish
+            return ""
+        image_b64 = base64.standard_b64encode(pixmap.tobytes("png")).decode("ascii")
         return _convert_page_ollama(image_b64, model, prompt)
 
     return _convert_each_page(pdf_path, convert_page, should_cancel)
@@ -298,7 +300,7 @@ def _convert_each_page(
 
     A page that fails to convert is left out of the returned text instead of failing the
     whole file, nothing about the failure is written into the markdown, it's only reported
-    through the returned list. Raises that page's error when every page tried has failed.
+    through the returned list. Raises the last page's error when pages failed and none gave text.
 
     Returns (markdown, skipped page numbers, pages attempted). Pages attempted is less than
     the PDF's total page count when cancelled early.
@@ -333,8 +335,8 @@ def _convert_each_page(
     finally:
         doc.close()
 
-    # Every page failed, an empty file would be useless, report it as a failed file instead.
-    if attempted and len(skipped) == attempted:
+    # Pages failed and the rest gave no text, an empty file would be useless, report the error instead.
+    if last_error and not any(pages):
         raise last_error
 
     return "\n\n".join(pages), skipped, attempted

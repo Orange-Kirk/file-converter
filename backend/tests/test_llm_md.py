@@ -19,10 +19,15 @@ from llm_pdf_md import MAX_LOCAL_PAGE_PIXELS
 
 
 # --- helpers -------------------------------------------------------------------------
-def _make_pdf(path: Path, pages: int = 1, width: float = 595, height: float = 842) -> None:
+def _make_pdf(
+    path: Path, pages: int = 1, width: float = 595, height: float = 842, blank_first: bool = False
+) -> None:
+    """Write a PDF with `pages` pages of text, after a blank one if `blank_first`."""
     doc = fitz.open()
+    if blank_first:
+        doc.new_page()
     for _ in range(pages):
-        doc.new_page(width=width, height=height)
+        doc.new_page(width=width, height=height).insert_text((72, 72), "text")
     doc.save(path)
     doc.close()
 
@@ -282,6 +287,35 @@ def test_local_skips_a_page_that_fails_and_keeps_converting_the_rest(
     assert markdown == "Page 1 content\n\nPage 3 content"
     assert len(calls) == 3
     assert "Converted 1 file(s)" in summary
+
+
+def test_a_blank_pdf_page_is_not_sent_to_the_model(
+    work_dirs, ollama_reachable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    input_dir, output_dir = work_dirs
+    _make_pdf(input_dir / "notes.pdf", blank_first=True)
+    calls = _fake_ollama(monkeypatch)
+
+    llm_md.convert_handwriting_to_markdown_local("gemma4:12b", input_dir, output_dir)
+
+    assert len(calls) == 1
+    assert (output_dir / "notes.md").read_text(encoding="utf-8") == "Page 1 content"
+
+
+def test_the_model_error_is_reported_when_the_only_other_page_is_blank(
+    work_dirs, ollama_reachable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    input_dir, output_dir = work_dirs
+    _make_pdf(input_dir / "notes.pdf", blank_first=True)
+
+    def fake_post(url, json, timeout):
+        raise requests.exceptions.ReadTimeout("timed out")
+
+    monkeypatch.setattr(llm_md.requests, "post", fake_post)
+
+    summary = llm_md.convert_handwriting_to_markdown_local("gemma4:12b", input_dir, output_dir)
+
+    assert "timed out" in summary
 
 
 def test_a_password_protected_pdf_is_reported_as_a_failed_file(

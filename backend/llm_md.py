@@ -175,9 +175,11 @@ def _convert_pdf_pages(
                 print(f"\rCancelled after page {i - 1}/{page_count}")
                 break
             print(f"\rConverting page {i}/{page_count} ({(i - 1) * 100 // page_count}%)", end="", flush=True)
-            png_bytes = page.get_pixmap(dpi=local_page_dpi(page)).tobytes("png")
-            image_b64 = base64.standard_b64encode(png_bytes).decode("ascii")
+            pixmap = page.get_pixmap(dpi=local_page_dpi(page))
             attempted += 1
+            if pixmap.is_unicolor:  # a blank page, small models describe it instead of replying with nothing
+                continue
+            image_b64 = base64.standard_b64encode(pixmap.tobytes("png")).decode("ascii")
             try:
                 pages.append(_split_notes(convert_image(image_b64, "image/png"), i))
             except Exception as e:
@@ -189,8 +191,8 @@ def _convert_pdf_pages(
     finally:
         doc.close()
 
-    # Every page failed, an empty file would be useless, report it as a failed file instead.
-    if attempted and len(skipped) == attempted:
+    # Pages failed and the rest gave no text, an empty file would be useless, report the error instead.
+    if last_error and not any(pages):
         raise last_error
 
     return "\n\n".join(pages), skipped, attempted
