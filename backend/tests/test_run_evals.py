@@ -17,6 +17,13 @@ def test_a_repeated_placeholder_keeps_its_value():
     assert total != first
 
 
+@pytest.mark.parametrize("seed", range(20))
+def test_numbered_placeholders_get_different_values(seed):
+    digits = run_evals.fill("{digit1} {digit2} {digit3} {digit4}", random.Random(seed)).split()
+
+    assert len(set(digits)) == 4
+
+
 def test_an_unknown_placeholder_is_an_error():
     with pytest.raises(KeyError):
         run_evals.fill("{wrod}", random.Random(1))
@@ -28,7 +35,7 @@ def test_every_scenario_in_the_yaml_can_be_filled_in():
     for scenario in scenarios.values():
         assert set(scenario) == {"script", "page", "expected"}
         assert scenario["script"] in run_evals.SCRIPTS
-        assert "{" not in run_evals.fill(scenario["page"], random.Random(1))
+        run_evals.fill(scenario["page"], random.Random(1))  # raises on a placeholder it doesn't know
 
 
 @pytest.mark.parametrize(
@@ -74,3 +81,10 @@ def test_a_timeout_is_an_error_and_not_an_empty_result(run_blank):
 
 def test_a_made_up_number_fails_even_if_the_judge_passes_it(run_blank):
     assert run_blank("Converted 1 file(s)", written="10.2").status == "FAIL"
+
+
+def test_a_long_list_of_made_up_numbers_is_cut_short(run_blank):
+    result = run_blank("Converted 1 file(s)", written=" ".join(f"{n}.5" for n in range(300)))
+
+    assert "and 295 more" in result.reason
+    assert "299.5" not in result.reason

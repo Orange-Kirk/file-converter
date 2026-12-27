@@ -41,6 +41,9 @@ DPI = 200
 SIZE = (1700, 2200)  # Letter at that DPI
 CHARS_PER_LINE = 40
 
+MAX_PROBLEMS = 5  # a model stuck in a loop can make up hundreds of numbers
+MAX_SHOWN_CHARS = 1500  # of the output, the whole of it is in page.md
+
 GREEN, RED, CYAN, BOLD, RESET = "\033[92m", "\033[91m", "\033[96m", "\033[1m", "\033[0m"
 
 MONTHS = ("January February March April May June July August September October November December").split()
@@ -48,6 +51,7 @@ WORDS = (
     "anchor basket candle engine garden hammer island jacket kettle ladder marble napkin pencil ribbon "
     "saddle tunnel velvet window bridge copper guitar harbor lemon mirror planet rabbit silver ticket"
 ).split()
+TYPOS = "definately seperate recieve occured tommorow untill becuase calender enviroment neccessary".split()
 TOPICS = ["binary search", "supply and demand", "plate tectonics", "cell division", "sampling error",
           "the water cycle", "market structure", "sorting lists"]
 SENTENCES = ["The {} comes before the {}.", "A {} is heavier than a {}.", "Compare the {} with the {}.",
@@ -65,19 +69,24 @@ PLACEHOLDERS = {
     "topic": lambda rng: rng.choice(TOPICS),
     "sentence": lambda rng: rng.choice(SENTENCES).format(*rng.sample(WORDS, 2)),
     "word": lambda rng: rng.choice(WORDS),
+    "typo": lambda rng: rng.choice(TYPOS),
     "price": lambda rng: f"{rng.uniform(1, 99):.2f}",
     "number": lambda rng: f"{rng.uniform(-99, 99):.2f}",
+    "digit": lambda rng: str(rng.randint(2, 9)),
     "formula": _formula,
 }
 
 
 def fill(page: str, rng: random.Random) -> str:
-    """Swap every {placeholder} for a random value, the same one wherever it's repeated."""
+    """Swap every {placeholder} for a random value, the same one wherever it's repeated and never
+    the value of another placeholder."""
     values = {}
 
     def value(match: re.Match[str]) -> str:
         if match[0] not in values:
-            values[match[0]] = PLACEHOLDERS[match[1]](rng)
+            make = PLACEHOLDERS[match[1]]
+            tries = (make(rng) for _ in range(1000))
+            values[match[0]] = next(new for new in tries if new not in values.values())
         return values[match[0]]
 
     return re.sub(r"\{([a-z]+)\d*\}", value, page)
@@ -200,7 +209,8 @@ def run_scenario(name: str, scenario: dict[str, str], model: str, seed: int) -> 
         return Result("ERROR", str(e))
 
     if problems := number_problems(page, output):
-        return Result("FAIL", f"{', '.join(problems)}. Judge: {verdict.reason}", output)
+        more = f" and {len(problems) - MAX_PROBLEMS} more" if len(problems) > MAX_PROBLEMS else ""
+        return Result("FAIL", f"{', '.join(problems[:MAX_PROBLEMS])}{more}. Judge: {verdict.reason}", output)
     return Result("PASS" if verdict.passed else "FAIL", verdict.reason, output)
 
 
@@ -223,7 +233,8 @@ def main() -> None:
         print(f"{CYAN}  Expected: {scenarios[name]['expected']}{RESET}", flush=True)
         start = time.monotonic()
         result = results[name] = run_scenario(name, scenarios[name], model, args.seed)
-        print(f"Output:\n{textwrap.indent(result.output or '(empty)', '  ')}")
+        shown = result.output[:MAX_SHOWN_CHARS] + ("..." if len(result.output) > MAX_SHOWN_CHARS else "")
+        print(f"Output:\n{textwrap.indent(shown or '(empty)', '  ')}")
         color = GREEN if result.status == "PASS" else RED
         print(f"{color}{result.status} ({time.monotonic() - start:.1f}s): {result.reason}{RESET}", flush=True)
 
