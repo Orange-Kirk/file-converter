@@ -117,6 +117,8 @@ Tests that need a missing tool are skipped, not failed. CI installs `libmagic`, 
 - Combine only works on files that share one extension, and keeps the order you added them.
 - Markdown to Word, and Markdown to PDF on macOS, can't use pictures from elsewhere on your
   computer. Keep them in the Markdown file's folder, or add them in the web UI's Images box.
+- **Pages to convert** in the web UI limits a PDF to some of its pages, like `3-7` or `1,4,6-8`.
+  Leave it empty for all of them. Several PDFs share the one range.
 - Excel to PDF puts each sheet on one page, as large as the sheet needs.
 - A file to convert is capped at 500 MB, a PowerPoint at 1.5 GB, and a video or audio file at 5 GB. Combine takes up to 500 MB across all its files.
 - The web UI runs up to 4 conversions at once. A fifth (another tab, say) waits for a free
