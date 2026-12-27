@@ -266,6 +266,21 @@ def test_notes_after_the_marker_are_printed_not_written_into_the_markdown(
     assert "Model note (page 1): Some words were unclear" in capsys.readouterr().out
 
 
+def test_a_page_the_model_calls_blank_leaves_nothing_in_the_markdown(
+    work_dirs, ollama_reachable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    input_dir, output_dir = work_dirs
+    _make_pdf(input_dir / "notes.pdf", pages=3)
+    replies = iter(["[blank]", "[blank]\n\n---NOTES---\nThe page is empty.", "Page 3 text"])
+    monkeypatch.setattr(
+        llm_md.requests, "post", lambda url, json, timeout: FakeResponse({"message": {"content": next(replies)}})
+    )
+
+    llm_md.convert_handwriting_to_markdown_local("gemma4:12b", input_dir, output_dir)
+
+    assert (output_dir / "notes.md").read_text(encoding="utf-8").strip() == "Page 3 text"
+
+
 def test_local_skips_a_page_that_fails_and_keeps_converting_the_rest(
     work_dirs, ollama_reachable, monkeypatch: pytest.MonkeyPatch
 ) -> None:

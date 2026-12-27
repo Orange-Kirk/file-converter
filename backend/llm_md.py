@@ -40,13 +40,15 @@ _convert_all = partial(_convert_all, extensions=(".jpg", ".jpeg", ".pdf"), kind=
 
 
 _NOTES_MARKER = "---NOTES---"
+# Small models told to reply with nothing describe the empty page instead, but they do send this back
+_BLANK_REPLY = "[blank]"
 
 _HANDWRITING_PROMPT = (
     "Transcribe the handwriting in this image exactly as written, as close to word for word as you can. "
     "Copy it as it is: do not correct, reorder, interpret, explain, or complete anything, even if it "
     "looks wrong, is out of order, or doesn't make sense. Mark any word you cannot read as [illegible]. "
     "Begin directly with the transcription, with no introduction, and do not wrap it in a code block. "
-    "If there is no handwriting on the page, reply with nothing at all. "
+    f"If the page has no writing or text on it at all, reply with only {_BLANK_REPLY}. "
     f"If you have notes about the transcription, put them after a line containing only {_NOTES_MARKER}"
 )
 
@@ -58,11 +60,13 @@ def _split_notes(text: str, page: int | None = None) -> str:
 
     The notes aren't written into the markdown, they're printed as a `Model note` line
     instead so they reach the terminal and the server's Result column. A reply with no marker
-    comes back unchanged.
+    comes back unchanged. A transcription that is only _BLANK_REPLY comes back empty.
     """
     parts = _NOTES_LINE.split(text, maxsplit=1)
+    if parts[0].strip() == _BLANK_REPLY:
+        parts[0] = ""
     if len(parts) == 1:
-        return text
+        return parts[0]
     transcription, notes = parts
     notes = " ".join(notes.split())  # one line, so the server's line-by-line log parser sees all of it
     if notes:
