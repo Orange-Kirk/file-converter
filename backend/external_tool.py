@@ -5,11 +5,17 @@ cannot hold a conversion, and its server slot, forever.
 import os
 import signal
 import subprocess
+from collections import ChainMap
 from pathlib import Path
 
 import pytesseract
 
 TOOL_TIMEOUT_SECONDS = 300
+
+# On Linux each tesseract starts several threads, so OCR jobs running at once fight over the cores.
+# pytesseract has no option for its environment, and setting this for the whole server could also
+# hold Whisper to one thread.
+pytesseract.pytesseract.environ = ChainMap({"OMP_THREAD_LIMIT": "1"}, os.environ)
 
 # What pytesseract raises when its own timeout fires. It is a plain RuntimeError, so the
 # message is the only way to tell it from any other tesseract failure.

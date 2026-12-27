@@ -109,6 +109,16 @@ def test_ocr_data_stops_a_hung_tesseract_with_a_clear_error(
         ocr_data(Image.new("RGB", (10, 10)))
 
 
+def test_only_tesseract_is_held_to_one_thread(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Also pins the pytesseract variable the limit goes through, which isn't a public option."""
+    _fake_tesseract(tmp_path, monkeypatch, 'echo "limit=$OMP_THREAD_LIMIT" >&2; exit 1')
+
+    with pytest.raises(RuntimeError, match="limit=1"):
+        ocr_text(Image.new("RGB", (10, 10)))
+
+    assert "OMP_THREAD_LIMIT" not in os.environ
+
+
 def test_ocr_text_leaves_other_tesseract_errors_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
