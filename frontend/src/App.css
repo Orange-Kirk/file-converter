@@ -178,11 +178,16 @@ main {
   text-align: left;
 }
 
-/* Convert Files tab: a narrower column than the LLM tab's, so the file box and the Convert
-   and Combine buttons don't stretch across a wide window. From and To fill it edge to edge.
-   Result takes the rest. The stacked layout at the bottom of the file lifts this cap. */
+/* Convert Files tab: the three columns share leftover width 2:5:2, the ratio of their
+   starting widths (12, 30 and 12rem), so they keep their proportions on a wide window. */
+.layout[data-tab='convert'] .sidebar,
+.layout[data-tab='convert'] .log-panel {
+  flex-grow: 2;
+}
+
 .layout[data-tab='convert'] main {
-  max-width: 33rem;
+  flex-grow: 5;
+  max-width: none;
 }
 
 /* Convert Files tab only: tighter heights and gaps, so the Convert and Combine buttons
@@ -1196,6 +1201,11 @@ button:disabled {
     align-content: flex-start;
     /* No gap between rows, so the dividers above run straight into the line below. */
     row-gap: 0;
+  }
+
+  /* Back to a fixed 12rem, which the divider drawn in .log-heading::before counts on. */
+  .layout[data-tab='convert'] .sidebar {
+    flex-grow: 0;
   }
 
   /* The line above it runs to both edges of the page: the negative margins cancel the
