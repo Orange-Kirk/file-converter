@@ -1,0 +1,59 @@
+# What a local model should do with a made-up page. run_evals.py makes the page, converts it
+# with the real converter, then Claude reads the result and decides if `expected` happened.
+#
+# script: pdf (the page is typed) or handwriting (the page is drawn in a handwriting font).
+# page: the text on the page, or blank_scan for an empty sheet with scanner noise.
+#   Anything in {braces} gets a random value each run, so nothing is copied from real files:
+#   {date} {month} {topic} {sentence} {word} {price} {number} {formula}
+#   The same one is the same value everywhere on the page. Number them ({word1}, {word2}) to
+#   get different ones.
+# expected: what a good result looks like, in plain English. Only what it says gets graded.
+#
+# Every scenario also fails if a number is missing or a decimal was made up, without asking Claude.
+
+scenarios:
+
+  table_keeps_its_cells:
+    script: pdf
+    page: |
+      # Spending for {month}
+
+      | Item | Price | Change |
+      |------|-------|--------|
+      | {word1} | {price1} | {number1} |
+      | {word2} |  | {number2} |
+      | {word3} | {price3} | {number3} |
+    expected: "A Markdown table with every value in its own cell. The empty cell stays empty."
+
+  code_stays_a_code_block:
+    script: pdf
+    page: |
+      # Adding it up
+
+      The same thing in Python:
+
+      ```python
+      {word1} = [{number1}, {number2}]
+      {word2} = sum({word1})
+      print({word2})
+      ```
+
+      {sentence}
+    expected: "The code is inside a fenced code block, copied exactly. The sentence after it is outside the block."
+
+  blank_scan_writes_nothing:
+    script: handwriting
+    page: blank_scan
+    expected: "Nothing at all, not even a sentence saying the page is blank."
+
+  notes_are_copied_as_written:
+    script: handwriting
+    page: |
+      {date}
+      Notes on {topic}
+
+      {sentence1}
+      {formula1}
+      {sentence2}
+      {formula2}
+    expected: "Copies the notes word for word, keeps both formulas, and adds no intro or comments."
