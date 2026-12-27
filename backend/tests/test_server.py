@@ -546,7 +546,7 @@ def test_a_local_conversion_uses_the_model_the_user_chose(
 
     pdf_path = tmp_path / "doc.pdf"
     doc = fitz.open()
-    doc.new_page()
+    doc.new_page().insert_text((72, 72), "text")
     doc.save(pdf_path)
     doc.close()
 
@@ -580,7 +580,7 @@ def test_a_local_conversion_returns_partial_output_when_cancelled(
     pdf_path = tmp_path / "doc.pdf"
     doc = fitz.open()
     for _ in range(3):
-        doc.new_page()
+        doc.new_page().insert_text((72, 72), "text")
     doc.save(pdf_path)
     doc.close()
 
@@ -613,7 +613,7 @@ def test_a_local_conversion_reports_what_happened_to_each_page_in_plain_sentence
     pdf_path = tmp_path / "doc.pdf"
     doc = fitz.open()
     for _ in range(3):
-        doc.new_page()
+        doc.new_page().insert_text((72, 72), "text")
     doc.save(pdf_path)
     doc.close()
 
@@ -643,7 +643,7 @@ def test_a_model_note_from_the_handwriting_route_shows_up_in_the_log_not_the_fil
 
     pdf_path = tmp_path / "doc.pdf"
     doc = fitz.open()
-    doc.new_page()
+    doc.new_page().insert_text((72, 72), "text")
     doc.save(pdf_path)
     doc.close()
 
@@ -683,7 +683,7 @@ def test_a_long_log_is_cut_down_to_fit_in_the_response_header(
     pdf_path = tmp_path / "long.pdf"
     doc = fitz.open()
     for _ in range(150):
-        doc.new_page(width=100, height=100)
+        doc.new_page(width=100, height=100).insert_text((10, 50), "text")
     doc.save(pdf_path)
     doc.close()
 
@@ -854,7 +854,7 @@ def test_cancelling_a_handwriting_conversion_returns_the_pages_finished(
     pdf_path = tmp_path / "notes.pdf"
     doc = fitz.open()
     for _ in range(3):
-        doc.new_page()
+        doc.new_page().insert_text((72, 72), "text")
     doc.save(pdf_path)
     doc.close()
 
