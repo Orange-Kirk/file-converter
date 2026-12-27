@@ -187,6 +187,16 @@ def local_page_dpi(page: fitz.Page) -> int:
     return min(LOCAL_RENDER_DPI, int((MAX_LOCAL_PAGE_PIXELS / area_in_square_inches) ** 0.5))
 
 
+def is_blank(pixmap: fitz.Pixmap) -> bool:
+    """True when every pixel is the same color.
+
+    Small models don't reply with nothing for a blank page, they describe it, make up text, or
+    never finish. Pixmap.is_unicolor gives the same answer but takes over a second a page.
+    """
+    samples = pixmap.samples
+    return samples == samples[: pixmap.n] * (pixmap.width * pixmap.height)
+
+
 # Local (Ollama reads each page as an image, no API key or internet needed)
 def _convert_page_ollama(image_b64: str, model: str, prompt: str = _PAGE_PROMPT) -> str:
     """Send one image to the local Ollama vision model and return its Markdown.
@@ -284,7 +294,7 @@ def _convert_pdf_local(
 
     def convert_page(page: fitz.Page) -> str:
         pixmap = page.get_pixmap(dpi=local_page_dpi(page))
-        if pixmap.is_unicolor:  # a blank page, small models make up text for it or never finish
+        if is_blank(pixmap):
             return ""
         image_b64 = base64.standard_b64encode(pixmap.tobytes("png")).decode("ascii")
         return _convert_page_ollama(image_b64, model, prompt)

@@ -30,6 +30,7 @@ from llm_pdf_md import (
     _convert_page_ollama,
     _prompt_for_local_model,
     _prompt_for_provider,
+    is_blank,
     local_page_dpi,
     not_cancelled,
 )
@@ -177,7 +178,7 @@ def _convert_pdf_pages(
             print(f"\rConverting page {i}/{page_count} ({(i - 1) * 100 // page_count}%)", end="", flush=True)
             pixmap = page.get_pixmap(dpi=local_page_dpi(page))
             attempted += 1
-            if pixmap.is_unicolor:  # a blank page, small models describe it instead of replying with nothing
+            if is_blank(pixmap):
                 continue
             image_b64 = base64.standard_b64encode(pixmap.tobytes("png")).decode("ascii")
             try:
