@@ -59,12 +59,21 @@ export interface CostEstimate {
   high: number
 }
 
-/** Ask the backend what converting the file with a paid (OpenAI or Claude) route will cost. */
-export async function estimateCost(file: File, targetId: string, model: string): Promise<CostEstimate> {
+/** Ask the backend what converting the file with a paid (OpenAI or Claude) route will cost.
+ *  `pages` is a PDF page range like `3-7`, empty for the whole file. */
+export async function estimateCost(
+  file: File,
+  targetId: string,
+  model: string,
+  pages = '',
+): Promise<CostEstimate> {
   const body = new FormData()
   body.append('file', file)
   body.append('target', targetId)
   body.append('model', model)
+  if (pages) {
+    body.append('pages', pages)
+  }
 
   const response = await fetch('/api/estimate', { method: 'POST', body })
   if (!response.ok) {
@@ -87,6 +96,7 @@ export async function convert(
   jobId: string | null = null,
   images: File[] = [],
   skipPictures = false,
+  pages = '',
 ): Promise<Converted> {
   const body = new FormData()
   body.append('file', file)
@@ -100,6 +110,10 @@ export async function convert(
   }
   if (skipPictures) {
     body.append('skip_pictures', 'true')
+  }
+  // A PDF page range like 3-7 or 1,4,6-8. The backend checks it.
+  if (pages) {
+    body.append('pages', pages)
   }
   // Lets getProgress ask how far along this particular request is.
   if (jobId) {

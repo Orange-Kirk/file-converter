@@ -81,6 +81,8 @@ const ZIP_URL_LIFETIME_MS = 60_000
 
 // The providers that bill per conversion. Their results are saved so a reload doesn't lose them.
 const PAID_PROVIDERS = new Set(['openai', 'anthropic'])
+// Asking for an estimate uploads the files, so it waits for a pause in typing a page range.
+const ESTIMATE_DELAY_MS = 400
 
 // The saved API results as downloads, oldest first like the rest of the list.
 function restoreSaved(): Result | null {
@@ -290,6 +292,8 @@ function Converter({ tab, active }: { tab: Tab; active: boolean }) {
   const [model, setModel] = useState<PickedModel | null>(null)
   // Only sent when the picked route and model can act on it.
   const [skipPictures, setSkipPictures] = useState(false)
+  // Which pages of a PDF to convert, as typed. Empty means all of them.
+  const [pages, setPages] = useState('')
   // Set while a conversion is running, so the backend can be asked how far along it is.
   const [jobId, setJobId] = useState<string | null>(null)
   // True once Cancel has been clicked for the current job, so the button can't be
@@ -348,6 +352,8 @@ function Converter({ tab, active }: { tab: Tab; active: boolean }) {
   // requires everything to share one extension anyway, so it is representative.
   const primary = files[0] ?? null
   const ext = primary ? extensionOf(primary.name) : ''
+  const isPdf = ext === '.pdf'
+  const pagesToSend = isPdf ? pages.trim() : ''
   const forFile = (ext && formats?.byExtension[ext]) || []
   const blockedForFile = (ext && formats?.unavailable[ext]) || []
   // LLM routes have their own tab, so "Convert to" only sees the ungrouped ones.
@@ -380,23 +386,27 @@ function Converter({ tab, active }: { tab: Tab; active: boolean }) {
   const paidRouteId = tab === 'llm' && PAID_PROVIDERS.has(llmRoute?.provider ?? '') ? (llmRoute?.id ?? null) : null
   const paidModel = paidRouteId ? (model?.name ?? null) : null
   const [estimateResult, setEstimateResult] = useState<{
-    files: File[]; route: string; model: string; estimate: CostEstimate | null; error: string | null
+    files: File[]; route: string; model: string; pages: string; estimate: CostEstimate | null; error: string | null
   } | null>(null)
   useEffect(() => {
     if (!paidRouteId || !paidModel || files.length === 0) return
     let stale = false
     const done = (estimate: CostEstimate | null, error: string | null) => {
-      if (!stale) setEstimateResult({ files, route: paidRouteId, model: paidModel, estimate, error })
+      if (!stale) setEstimateResult({ files, route: paidRouteId, model: paidModel, pages: pagesToSend, estimate, error })
     }
-    Promise.all(files.map((f) => estimateCost(f, paidRouteId, paidModel)))
-      .then((all) => done(totalEstimate(all), null))
-      .catch((e: Error) => done(null, e.message))
+    const timer = setTimeout(() => {
+      Promise.all(files.map((f) => estimateCost(f, paidRouteId, paidModel, pagesToSend)))
+        .then((all) => done(totalEstimate(all), null))
+        .catch((e: Error) => done(null, e.message))
+    }, ESTIMATE_DELAY_MS)
     return () => {
       stale = true
+      clearTimeout(timer)
     }
-  }, [files, paidRouteId, paidModel])
+  }, [files, paidRouteId, paidModel, pagesToSend])
   const shownEstimate =
-    estimateResult?.files === files && estimateResult.route === paidRouteId && estimateResult.model === paidModel
+    estimateResult?.files === files && estimateResult.route === paidRouteId
+      && estimateResult.model === paidModel && estimateResult.pages === pagesToSend
       ? estimateResult
       : null
 
@@ -476,6 +486,7 @@ function Converter({ tab, active }: { tab: Tab; active: boolean }) {
 
   function clearFiles() {
     setFiles([])
+    setPages('') // so the next PDF isn't cut to this one's range
     setStatus({ kind: 'idle' })
     clearFormatPicks()
     setMismatch(null)
@@ -648,7 +659,7 @@ function Converter({ tab, active }: { tab: Tab; active: boolean }) {
       setCancelling(false)
       try {
         const { blob, filename, log } = await convert(
-          file, targetId, modelName, id, imagesToSend, canSkipPictures && skipPictures,
+          file, targetId, modelName, id, imagesToSend, canSkipPictures && skipPictures, pagesToSend,
         )
         const paid = PAID_PROVIDERS.has(llmRoute?.provider ?? '')
         const download = { url: URL.createObjectURL(blob), filename, blob, saved: paid }
@@ -949,6 +960,21 @@ function Converter({ tab, active }: { tab: Tab; active: boolean }) {
             Clear
             <span className="clear-hint">Click twice to clear</span>
           </button>
+
+          {/* Always shown, so it can be found. Greyed out until the file is a PDF. */}
+          <span className="tip pages" data-tip={isPdf ? undefined : 'Add a PDF to pick which pages to convert'}>
+            <label>
+              Pages to convert
+              <input
+                type="text"
+                value={isPdf ? pages : ''}
+                onChange={(e) => setPages(e.target.value)}
+                placeholder="All, or 1,4,6-8"
+                autoComplete="off"
+                disabled={!isPdf}
+              />
+            </label>
+          </span>
         </div>
 
         {files.length > 0 && (

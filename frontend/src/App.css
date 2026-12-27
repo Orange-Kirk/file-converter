@@ -374,9 +374,57 @@ h2 {
   opacity: 0.8;
 }
 
-/* The Clear button sits between the file box and the file names. */
+/* The Clear button sits between the file box and the file names, with the page range beside
+   it, or under it when the column is too narrow for both. */
 .clear-row {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
   margin-top: 0.75rem;
+}
+
+.pages {
+  flex: 1 1 14rem;
+}
+
+.pages label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.pages input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0.4rem 0.6rem;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: var(--line-mid) solid var(--text);
+  border-radius: 6px;
+}
+
+.pages input::placeholder {
+  color: var(--text);
+  opacity: 0.75;
+}
+
+.pages input:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* Lighter than a disabled button, so the box doesn't vanish into the red. */
+.pages:has(input:disabled) label {
+  opacity: 0.6;
+}
+
+.pages:has(input:disabled),
+.pages input:disabled {
+  cursor: not-allowed;
 }
 
 /* Says which file the images under it are for. A long filename wraps instead of widening
