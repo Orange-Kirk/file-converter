@@ -74,13 +74,40 @@ def test_a_windows_1252_csv_is_read(tmp_path: Path) -> None:
     assert "| José | Zürich |" in _convert(tmp_path, "name,city\nJosé,Zürich\n".encode("cp1252"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the delimiter is always a comma, so a semicolon CSV comes out as one column",
-)
 def test_a_semicolon_csv_gets_one_column_per_field(tmp_path: Path) -> None:
     """Excel in many European locales saves CSV with semicolons."""
     assert _convert(tmp_path, b"name;city\nAda;Paris\n").startswith("| name | city |")
+
+
+def test_blank_lines_are_skipped_and_extra_cells_get_a_column(tmp_path: Path) -> None:
+    raw = b"\nname,city\nAda,Paris\n\nGrace,London,UK\n,,\n"
+    assert _convert(tmp_path, raw) == (
+        "| name | city |  |\n| --- | --- | --- |\n"
+        "| Ada | Paris |  |\n| Grace | London | UK |\n|  |  |  |\n"
+    )
+
+
+@pytest.mark.parametrize("header", [b"notes; optional", b'"notes; optional"'])
+def test_a_semicolon_in_one_column_does_not_split_it(tmp_path: Path, header: bytes) -> None:
+    assert _convert(tmp_path, header + b"\nhello\n") == "| notes; optional |\n| --- |\n| hello |\n"
+
+
+def test_punctuation_in_headers_does_not_outvote_the_data(tmp_path: Path) -> None:
+    raw = b"first; optional,last; optional\nAda,Lovelace\n"
+    assert _convert(tmp_path, raw).startswith("| first; optional | last; optional |")
+    assert _convert(tmp_path, b"1,000;2,000\nA;B\n").startswith("| 1,000 | 2,000 |")
+
+
+def test_quoted_fields_break_a_tie_with_thousands_separators(tmp_path: Path) -> None:
+    raw = b'item\t1,000\n"two\twords"\t2,000\n'
+    assert _convert(tmp_path, raw) == "| item | 1,000 |\n| --- | --- |\n| two\twords | 2,000 |\n"
+
+
+def test_quoted_delimiters_and_line_breaks_do_not_decide_the_separator(tmp_path: Path) -> None:
+    raw = b'\r\n"last, ""first""\r\nname";city\r\n"Smith, Ada";Paris\r\n'
+    assert _convert(tmp_path, raw) == (
+        '| last, "first"<br>name | city |\n| --- | --- |\n| Smith, Ada | Paris |\n'
+    )
 
 
 def test_a_utf_16_csv_is_reported_not_converted(work_dirs: WorkDirs) -> None:
