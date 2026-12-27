@@ -1737,16 +1737,107 @@ def test_a_conversion_does_not_touch_the_real_input_folder(
     assert names() == before
 
 
-# Cost estimate
-
-
 def _pdf_bytes(pages: int, password: str | None = None) -> bytes:
     doc = fitz.open()
-    for _ in range(pages):
-        doc.new_page()
+    for number in range(1, pages + 1):
+        doc.new_page().insert_text((72, 72), f"page {number}")
     if password:
         return doc.tobytes(encryption=fitz.PDF_ENCRYPT_AES_256, owner_pw="o", user_pw=password)
     return doc.tobytes()
+
+
+# Page range
+
+
+@pytest.mark.parametrize(
+    ("pages", "name", "expected"),
+    [
+        ("3-5", "report_pages3-5.docx", ["page 3", "page 4", "page 5"]),
+        (" 6, 1,1-2 ", "report_pages6,1,1-2.docx", ["page 1", "page 2", "page 6"]),
+        ("10", "report_page10.docx", ["page 10"]),
+        (" ", "report.docx", [f"page {n}" for n in range(1, 11)]),
+    ],
+)
+def test_the_converter_is_given_only_the_picked_pages(
+    client: TestClient, jobs_root: Path, monkeypatch: pytest.MonkeyPatch,
+    pages: str, name: str, expected: list[str],
+) -> None:
+    seen: list[str] = []
+
+    def fake_convert(input_dir: Path, output_dir: Path) -> None:
+        with fitz.open(input_dir / "report.pdf") as doc:
+            seen.extend(page.get_text().strip() for page in doc)
+        (output_dir / "report.docx").write_bytes(b"x")
+
+    monkeypatch.setattr(server.pdf_docx, "convert_pdf_to_docx", fake_convert)
+
+    response = client.post(
+        "/api/convert",
+        data={"target": "pdf->docx", "pages": pages},
+        files={"file": ("report.pdf", _pdf_bytes(10))},
+    )
+
+    assert response.status_code == 200
+    assert seen == expected
+    assert f'filename="{name}"' in response.headers["content-disposition"]
+
+
+def test_picked_page_images_keep_their_original_page_numbers(
+    client: TestClient, jobs_root: Path
+) -> None:
+    response = client.post(
+        "/api/convert",
+        data={"target": "pdf->jpg", "pages": "3-4,9"},
+        files={"file": ("report.pdf", _pdf_bytes(10))},
+    )
+
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.namelist() == ["report_page3.jpg", "report_page4.jpg", "report_page9.jpg"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "target", "pages", "message"),
+    [
+        ("a.pdf", "pdf->docx", "0", "not a page range"),
+        ("a.pdf", "pdf->docx", "5-3", "not a page range"),
+        ("a.pdf", "pdf->docx", "abc", "not a page range"),
+        ("a.pdf", "pdf->docx", "1,", "not a page range"),
+        ("a.pdf", "pdf->docx", "9-11", "no page 11"),
+        ("a.txt", "txt->pdf", "1", "Only a PDF"),
+    ],
+)
+def test_a_bad_page_range_is_refused_before_converting(
+    client: TestClient, jobs_root: Path, monkeypatch: pytest.MonkeyPatch,
+    filename: str, target: str, pages: str, message: str,
+) -> None:
+    def must_not_run(*args: Any) -> None:
+        pytest.fail("the converter ran")
+
+    monkeypatch.setattr(server.pdf_docx, "convert_pdf_to_docx", must_not_run)
+
+    response = client.post(
+        "/api/convert",
+        data={"target": target, "pages": pages},
+        files={"file": (filename, _pdf_bytes(10))},
+    )
+
+    assert response.status_code == 400
+    assert message in response.json()["error"]
+
+
+# Cost estimate
+
+
+def test_the_estimate_counts_only_the_picked_pages(client: TestClient, jobs_root: Path) -> None:
+    response = client.post(
+        "/api/estimate",
+        data={"target": "pdf->md-ai", "model": "gpt-4o", "pages": "2-3"},
+        files={"file": ("report.pdf", _pdf_bytes(10))},
+    )
+
+    low, high = server.cost_estimate.estimate("gpt-4o", 2)
+    assert response.json() == {"pages": 2, "low": low, "high": high}
 
 
 def test_the_estimate_counts_the_pages_of_a_pdf(client: TestClient, jobs_root: Path) -> None:
