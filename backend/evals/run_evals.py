@@ -1,4 +1,4 @@
-"""Run scenarios.yaml on a local model, with Claude deciding if each result is what was expected.
+"""Run evals.yaml on a local model, with Claude deciding if each result is what was expected.
 
 By hand, after a prompt or model change: uv run python backend/evals/run_evals.py [model]
 Needs ANTHROPIC_API_KEY, each scenario is one small paid request. Only made-up text is sent.
@@ -30,7 +30,7 @@ from llm_md import convert_handwriting_to_markdown_local
 from llm_pdf_md import _prompt_for_local_model, convert_pdf_to_markdown_local
 from md_pdf import convert_md_to_pdf
 
-SCENARIOS = Path(__file__).with_name("scenarios.yaml")
+SCENARIOS = Path(__file__).with_name("evals.yaml")
 SCRIPTS = {"pdf": convert_pdf_to_markdown_local, "handwriting": convert_handwriting_to_markdown_local}
 BLANK_SCAN = "blank_scan"
 JUDGE_MODEL = "claude-haiku-5-5"
@@ -206,7 +206,7 @@ def run_scenario(name: str, scenario: dict[str, str], model: str, seed: int) -> 
 
 def main() -> None:
     scenarios = yaml.safe_load(SCENARIOS.read_text(encoding="utf-8"))["scenarios"]
-    parser = argparse.ArgumentParser(description="Check a local model's output against scenarios.yaml")
+    parser = argparse.ArgumentParser(description="Check a local model's output against evals.yaml")
     parser.add_argument("model", nargs="?", help="an installed Ollama model, asks when left out")
     parser.add_argument("--scenario", choices=scenarios, help="run only this one")
     parser.add_argument("--seed", type=int, default=random.randrange(10_000), help="repeat an earlier run's pages")
