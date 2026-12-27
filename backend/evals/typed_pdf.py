@@ -92,6 +92,15 @@ def score(expected: str, actual: str) -> dict[str, list[str]]:
     }
 
 
+def report(results: dict[str, list[str]]) -> None:
+    """Print every check with its problems, then exit, with 1 if any failed."""
+    for check, problems in results.items():
+        print(f"FAIL {check} ({len(problems)})" if problems else f"PASS {check}")
+        for problem in problems:
+            print(f"  {problem}")
+    sys.exit(1 if any(results.values()) else 0)
+
+
 def main() -> None:
     if not (PDF.exists() and ANSWER_KEY.exists()):
         sys.exit(f"{PDF.name} and {ANSWER_KEY.name} have to be in {PDF.parent}, they aren't in the repo")
@@ -106,14 +115,9 @@ def main() -> None:
     saved = OUTPUT_DIR / f"{PDF.stem} {re.sub(r'[/:]', '_', model)}.md"
     saved.write_text(markdown, encoding="utf-8")
 
-    results = {"pages": [f"failed page {n}" for n in skipped]}
-    results |= score(ANSWER_KEY.read_text(encoding="utf-8"), markdown)
-    for check, problems in results.items():
-        print(f"FAIL {check} ({len(problems)})" if problems else f"PASS {check}")
-        for problem in problems:
-            print(f"  {problem}")
     print(f"Output saved to {saved}")
-    sys.exit(1 if any(results.values()) else 0)
+    pages = {"pages": [f"failed page {n}" for n in skipped]}
+    report(pages | score(ANSWER_KEY.read_text(encoding="utf-8"), markdown))
 
 
 if __name__ == "__main__":
