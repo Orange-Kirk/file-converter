@@ -48,6 +48,7 @@ dependencies = [
     "pypdf>=7.2.0",
     "pymupdf>=1.26.4",
     "pymupdf4llm>=0.0.17",
+    "liteparse>=2.26.0",
 
     # Document Processing
     "python-docx>=1.1.2",  # only the tests import it (pdf2docx needs it too)
