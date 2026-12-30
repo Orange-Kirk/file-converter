@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import fitz
 import pytest
 
+import pdf_md
 from pdf_md import (
     apply_scripts,
     convert_pdf_to_markdown,
@@ -328,6 +329,31 @@ def test_each_page_starts_with_a_page_marker(tmp_path: Path) -> None:
     assert markdown.index("<!-- page 1 -->") < markdown.index("first page")
     assert markdown.index("first page") < markdown.index("<!-- page 2 -->")
     assert markdown.index("<!-- page 2 -->") < markdown.index("second page")
+
+
+def test_liteparse_reads_the_text_pages_and_ocr_the_scanned_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """LiteParse returns nothing for a scanned page, and left to itself it also drops text
+    that repeats at the top of every page, like the paragraph here."""
+    pdf_path = tmp_path / "mixed.pdf"
+    doc = fitz.open()
+    for number in (1, None, 3):
+        page = doc.new_page()
+        if number:
+            page.insert_text((72, 72), f"Page {number} has a paragraph that is long enough to\nwrap here.")
+    doc.save(pdf_path)
+    doc.close()
+    monkeypatch.setattr(pdf_md, "ocr_page", lambda page: "words from the scan")
+
+    markdown = pdf_to_markdown(str(pdf_path), use_liteparse=True)
+
+    # pymupdf4llm would leave the line break in the paragraph
+    assert markdown == (
+        "<!-- page 1 -->\n\nPage 1 has a paragraph that is long enough to wrap here.\n\n"
+        "<!-- page 2 -->\n\nwords from the scan\n\n"
+        "<!-- page 3 -->\n\nPage 3 has a paragraph that is long enough to wrap here.\n"
+    )
 
 
 def test_cancelling_before_any_page_is_read_writes_no_file(work_dirs: tuple[Path, Path]) -> None:

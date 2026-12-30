@@ -1,6 +1,7 @@
 """Convert PDFs in input/ to Markdown in output/, locally and for free.
 
-Searchable pages go through pymupdf4llm, scanned pages through Tesseract OCR (English only).
+Searchable pages go through pymupdf4llm (or LiteParse, if asked), scanned pages through
+Tesseract OCR (English only).
 """
 
 import re
@@ -11,6 +12,7 @@ from pathlib import Path
 
 import fitz  # PyMuPDF
 import pymupdf4llm
+from liteparse import LiteParse
 from PIL import Image
 from pymupdf4llm.helpers import utils as pymupdf4llm_utils
 
@@ -373,11 +375,30 @@ def ocr_until_cancelled(
         print(f"\rConverting page {n_pages}/{n_pages} (100%)")
 
 
-def pdf_to_markdown(pdf_path, should_cancel: Callable[[], bool] = lambda: False):
+def _liteparse_pages(pdf_path: str, page_numbers: list[int]) -> list[str]:
+    """The markdown LiteParse makes of those pages (counted from 0), in the same order."""
+    parser = LiteParse(
+        output_format="markdown",
+        ocr_enabled=False,  # it drops words even on searchable pages, scans go to ocr_page
+        image_mode="off",  # the default links to image files that are never written
+        keep_headers_footers=True,  # it drops every copy, strip_repeated_headers keeps the first
+        target_pages=",".join(str(i + 1) for i in page_numbers),
+        max_pages=len(page_numbers),  # the default stops at 1000
+        quiet=True,
+    )
+    return [page.markdown.strip() for page in parser.parse(pdf_path).pages]
+
+
+def pdf_to_markdown(
+    pdf_path, should_cancel: Callable[[], bool] = lambda: False, use_liteparse: bool = False
+):
     """Convert a single PDF to a markdown string.
 
     should_cancel is checked before each page that needs OCR. True stops there, and the
     string holds the pages finished by then. Raises RuntimeError if that is none of them.
+
+    use_liteparse reads the searchable pages with LiteParse instead of pymupdf4llm: better
+    headings, code blocks and paragraphs, but it can scramble a table that has no borders.
     """
     doc = fitz.open(pdf_path)
     if doc.is_encrypted:
@@ -398,8 +419,11 @@ def pdf_to_markdown(pdf_path, should_cancel: Callable[[], bool] = lambda: False)
 
     md_by_page = {}
 
-    # Searchable pages -> real markdown via pymupdf4llm
-    if text_pages:
+    # Searchable pages -> real markdown via LiteParse or pymupdf4llm
+    if text_pages and use_liteparse:
+        texts = [strip_page_numbers(text) for text in _liteparse_pages(pdf_path, text_pages)]
+        md_by_page.update(zip(text_pages, strip_repeated_headers(texts), strict=True))
+    elif text_pages:
         chunks = pymupdf4llm.to_markdown(
             doc, pages=text_pages, page_chunks=True, show_progress=False
         )
@@ -429,20 +453,21 @@ def convert_pdf_to_markdown(
     input_dir: str | Path = INPUT_DIR,
     output_dir: str | Path = OUTPUT_DIR,
     should_cancel: Callable[[], bool] = lambda: False,
+    use_liteparse: bool = False,
 ) -> str:
     """Convert every PDF in the input folder to Markdown in the output folder.
 
     Searchable pages become real Markdown; scanned pages fall back to OCR, handled
     page by page so mixed PDFs work. This runs locally and is free, unlike the
     LLM-powered versions in llm_pdf_md.py. should_cancel stops a file between scanned
-    pages, see pdf_to_markdown.
+    pages, and use_liteparse picks what reads the searchable ones, see pdf_to_markdown.
 
     Returns:
         A summary of what was converted, suitable for showing to a caller.
     """
 
     def write(source: Path, dest: Path) -> None:
-        markdown = pdf_to_markdown(str(source), should_cancel)
+        markdown = pdf_to_markdown(str(source), should_cancel, use_liteparse)
         dest.write_text(markdown, encoding="utf-8")
 
     return convert_files(input_dir, output_dir, (".pdf",), (".md",), write)
