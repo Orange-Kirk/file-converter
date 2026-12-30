@@ -6,11 +6,13 @@ behaviours the module docstring promises: LaTeX commands become unicode, real La
 math survives with only its delimiters normalized, and code spans are never touched.
 """
 
+import io
 from pathlib import Path
 from types import SimpleNamespace
 
 import fitz
 import pytest
+from PIL import Image, ImageDraw, ImageFont
 
 import pdf_md
 from pdf_md import (
@@ -356,6 +358,73 @@ def test_liteparse_reads_the_text_pages_and_ocr_the_scanned_one(
     )
 
 
+def test_liteparse_writes_headings_and_code_blocks(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "report.pdf"
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), "Quarterly Report", fontsize=24)
+    page.insert_text((72, 120), "The numbers below come from the sales team.")
+    page.insert_text((72, 160), "total = price * count\nprint(total)", fontname="cour")
+    page.insert_text((72, 220), "That code adds up one sale.")
+    doc.save(pdf_path)
+    doc.close()
+
+    markdown = pdf_to_markdown(str(pdf_path), use_liteparse=True)
+
+    assert "\n# Quarterly Report\n" in markdown
+    assert "\n```\ntotal = price * count\nprint(total)\n```\n" in markdown
+
+
+def test_liteparse_leaves_out_a_picture_on_a_text_page(tmp_path: Path) -> None:
+    """By default it adds the words its OCR reads in the picture, and a link to an image
+    file that doesn't exist."""
+    picture = Image.new("RGB", (900, 200), "white")
+    ImageDraw.Draw(picture).text(
+        (20, 40), "WORDS INSIDE PICTURE", fill="black", font=ImageFont.load_default(70)
+    )
+    png = io.BytesIO()
+    picture.save(png, "PNG")
+    pdf_path = tmp_path / "picture.pdf"
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), "A normal page with enough text and one picture.")
+    page.insert_image(fitz.Rect(72, 200, 522, 300), stream=png.getvalue())
+    doc.save(pdf_path)
+    doc.close()
+
+    markdown = pdf_to_markdown(str(pdf_path), use_liteparse=True)
+
+    assert markdown == "<!-- page 1 -->\n\nA normal page with enough text and one picture.\n"
+
+
+def test_liteparse_reads_past_its_default_limit_of_1000_pages(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "long.pdf"
+    doc = fitz.open()
+    for number in range(1, 1002):
+        # letters, not digits: lines that differ only by a number count as a running header
+        name = "".join(chr(ord("a") + int(digit)) for digit in f"{number:04d}")
+        doc.new_page().insert_text((72, 300), f"{name} is on this page and no other")
+    doc.save(pdf_path)
+    doc.close()
+
+    markdown = pdf_to_markdown(str(pdf_path), use_liteparse=True)
+
+    assert markdown.count("<!-- page ") == 1001
+    assert "<!-- page 1001 -->\n\nbaab is on this page" in markdown
+
+
+def test_liteparse_reads_a_pdf_that_is_only_locked_against_editing(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "locked.pdf"
+    doc = fitz.open()
+    doc.new_page().insert_text((72, 300), "Anyone can open this one and read it.")
+    doc.save(pdf_path, encryption=fitz.PDF_ENCRYPT_AES_256, owner_pw="owner", user_pw="")
+    doc.close()
+
+    markdown = pdf_to_markdown(str(pdf_path), use_liteparse=True)
+
+    assert markdown == "<!-- page 1 -->\n\nAnyone can open this one and read it.\n"
+
+
 def test_cancelling_before_any_page_is_read_writes_no_file(work_dirs: tuple[Path, Path]) -> None:
     input_dir, output_dir = work_dirs
     doc = fitz.open()
@@ -369,7 +438,10 @@ def test_cancelling_before_any_page_is_read_writes_no_file(work_dirs: tuple[Path
     assert not (output_dir / "scan.md").exists()
 
 
-def test_running_header_is_kept_once_in_the_converted_output(tmp_path: Path) -> None:
+@pytest.mark.parametrize("use_liteparse", [False, True])
+def test_running_header_is_kept_once_in_the_converted_output(
+    tmp_path: Path, use_liteparse: bool
+) -> None:
     pdf_path = tmp_path / "three_pages.pdf"
     doc = fitz.open()
     for i, name in enumerate(("Alpha", "Bravo", "Charlie")):
@@ -379,7 +451,7 @@ def test_running_header_is_kept_once_in_the_converted_output(tmp_path: Path) -> 
     doc.save(pdf_path)
     doc.close()
 
-    markdown = pdf_to_markdown(str(pdf_path))
+    markdown = pdf_to_markdown(str(pdf_path), use_liteparse=use_liteparse)
 
     assert markdown.count("A. B. Author") == 1
     for name in ("Alpha", "Bravo", "Charlie"):
