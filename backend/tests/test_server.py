@@ -721,7 +721,11 @@ def test_a_cancelled_video_says_so_in_the_log() -> None:
 
 @pytest.mark.parametrize(
     ("target", "expected"),
-    [("pdf->md", "<!-- page 1 -->\n\nfirst page\n"), ("pdf->txt", "first page\n")],
+    [
+        ("pdf->md", "<!-- page 1 -->\n\nfirst page\n"),
+        ("pdf->md-liteparse", "<!-- page 1 -->\n\nfirst page\n"),
+        ("pdf->txt", "first page\n"),
+    ],
 )
 def test_cancelling_a_scanned_pdf_returns_the_pages_already_read(
     client: TestClient, jobs_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -753,6 +757,38 @@ def test_cancelling_a_scanned_pdf_returns_the_pages_already_read(
         "Cancelled after page 1 of 3.",
         "1 of 3 pages converted.",
     ]
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [("pdf->md", "long enough to\nwrap here."), ("pdf->md-liteparse", "long enough to wrap here.")],
+)
+def test_only_the_liteparse_route_reads_a_pdf_with_liteparse(
+    client: TestClient, jobs_root: Path, monkeypatch: pytest.MonkeyPatch, target: str, expected: str
+) -> None:
+    """LiteParse joins a wrapped paragraph, the default converter keeps its line break."""
+    monkeypatch.setitem(server.DEPS, "tesseract", lambda: True)
+    doc = fitz.open()
+    doc.new_page().insert_text((72, 72), "This paragraph is long enough to\nwrap here.")
+
+    response = client.post(
+        "/api/convert", data={"target": target}, files={"file": ("text.pdf", doc.tobytes())}
+    )
+
+    assert response.status_code == 200
+    assert expected in response.text
+
+
+def test_the_default_converter_is_listed_before_liteparse(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The UI makes the first route for a format the default and the rest checkboxes."""
+    monkeypatch.setitem(server.DEPS, "tesseract", lambda: True)
+
+    routes = client.get("/api/formats").json()["byExtension"][".pdf"]
+
+    markdown = [route["id"] for route in routes if route["ext"] == ".md" and not route["group"]]
+    assert markdown == ["pdf->md", "pdf->md-liteparse"]
 
 
 _HANDWRITING_CAPTION = "Used for pictures of handwriting"

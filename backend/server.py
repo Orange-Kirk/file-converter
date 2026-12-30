@@ -503,6 +503,11 @@ REGISTRY: list[Conversion] = [
     Conversion((".pdf",), "pdf->md", "Markdown", ".md",
                via_cancel_params(lambda s, i, o, cancel: pdf_md.convert_pdf_to_markdown(i, o, cancel)),
                requires=("tesseract",), takes_cancel=True),
+    # Second on purpose: the UI makes the first route per format the default.
+    Conversion((".pdf",), "pdf->md-liteparse", "Use LiteParse", ".md",
+               via_cancel_params(lambda s, i, o, cancel: pdf_md.convert_pdf_to_markdown(
+                   i, o, cancel, use_liteparse=True)),
+               requires=("tesseract",), takes_cancel=True),
     Conversion((".pdf",), "pdf->txt", "TXT", ".txt",
                via_cancel_params(lambda s, i, o, cancel: pdf_txt.convert_pdf_to_txt(i, o, cancel)),
                requires=("tesseract",), takes_cancel=True),
