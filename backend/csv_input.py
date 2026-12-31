@@ -8,7 +8,7 @@ from batch_convert import read_text
 
 
 def _delimiter(source: io.StringIO) -> str:
-    """Compare the header with up to ten nonblank records, counting only outside quotes."""
+    """Prefer unquoted header commas, otherwise check up to ten nonblank records."""
     records = []
     beside_quote = set()
     counts = dict.fromkeys(",;\t", 0)
@@ -25,7 +25,7 @@ def _delimiter(source: io.StringIO) -> str:
                 if (i and line[i - 1] == '"') or line[i + 1:i + 2] == '"':
                     beside_quote.add(char)
         if not quoted:
-            if not records and not (counts[";"] or counts["\t"]):
+            if not records and (counts[","] or not (counts[";"] or counts["\t"])):
                 return ","
             records.append(counts)
             if len(records) == 11:
@@ -37,7 +37,7 @@ def _delimiter(source: io.StringIO) -> str:
 
     # A header can contain punctuation, even in a one-column file. Prefer the
     # separator that gives the same width below it, then one seen in uneven rows.
-    # A separator next to a quoted field breaks ties such as repeated 1,000s.
+    # A separator next to a quoted field breaks ties between semicolons and tabs.
     header, *sample = records
 
     def score(sep: str) -> tuple[int, int, bool]:

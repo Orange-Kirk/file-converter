@@ -79,11 +79,11 @@ def test_a_semicolon_csv_gets_one_column_per_field(tmp_path: Path) -> None:
     assert _convert(tmp_path, b"name;city\nAda;Paris\n").startswith("| name | city |")
 
 
-def test_blank_lines_are_skipped_and_extra_cells_get_a_column(tmp_path: Path) -> None:
-    raw = b"\nname,city\nAda,Paris\n\nGrace,London,UK\n,,\n"
+def test_only_leading_blank_lines_are_skipped(tmp_path: Path) -> None:
+    raw = b"\n\nname,city\nAda,Paris\n\nGrace,London,UK\n,,\n\n"
     assert _convert(tmp_path, raw) == (
         "| name | city |  |\n| --- | --- | --- |\n"
-        "| Ada | Paris |  |\n| Grace | London | UK |\n|  |  |  |\n"
+        "| Ada | Paris |  |\n|  |  |  |\n| Grace | London | UK |\n|  |  |  |\n|  |  |  |\n"
     )
 
 
@@ -95,12 +95,21 @@ def test_a_semicolon_in_one_column_does_not_split_it(tmp_path: Path, header: byt
 def test_punctuation_in_headers_does_not_outvote_the_data(tmp_path: Path) -> None:
     raw = b"first; optional,last; optional\nAda,Lovelace\n"
     assert _convert(tmp_path, raw).startswith("| first; optional | last; optional |")
-    assert _convert(tmp_path, b"1,000;2,000\nA;B\n").startswith("| 1,000 | 2,000 |")
 
 
-def test_quoted_fields_break_a_tie_with_thousands_separators(tmp_path: Path) -> None:
-    raw = b'item\t1,000\n"two\twords"\t2,000\n'
-    assert _convert(tmp_path, raw) == "| item | 1,000 |\n| --- | --- |\n| two\twords | 2,000 |\n"
+@pytest.mark.parametrize("punctuation", [";", "\t"])
+def test_unquoted_comma_in_header_wins_even_with_a_wide_row(tmp_path: Path, punctuation: str) -> None:
+    raw = "name,colours (first; second)\nSam,red; blue\nKim,green; pink\nLee,black; white,extra note\n"
+    expected = (
+        "| name | colours (first; second) |  |\n| --- | --- | --- |\n"
+        "| Sam | red; blue |  |\n| Kim | green; pink |  |\n| Lee | black; white | extra note |\n"
+    )
+    assert _convert(tmp_path, raw.replace(";", punctuation).encode()) == expected.replace(";", punctuation)
+
+
+def test_quoted_fields_break_a_tie_between_tabs_and_semicolons(tmp_path: Path) -> None:
+    raw = b'item\tcolour; shade\n"two\twords"\tblue; teal\n'
+    assert _convert(tmp_path, raw) == "| item | colour; shade |\n| --- | --- |\n| two\twords | blue; teal |\n"
 
 
 def test_quoted_delimiters_and_line_breaks_do_not_decide_the_separator(tmp_path: Path) -> None:

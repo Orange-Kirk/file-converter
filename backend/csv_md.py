@@ -4,6 +4,7 @@ For each .csv in input/, reads the rows, treats the first row as the header, and
 writes a pipe-delimited Markdown table to output/.
 """
 
+from itertools import dropwhile
 from pathlib import Path
 
 from batch_convert import INPUT_DIR, OUTPUT_DIR, convert_files
@@ -20,7 +21,9 @@ def _cell(value):
 # handles conversion logic
 def csv_to_markdown(csv_file):
     """Read a CSV file and return a markdown table string"""
-    return rows_to_markdown([row for row in csv_reader(csv_file) if row])
+    # Skip empty lines before the header, but keep later ones as empty table rows.
+    rows = dropwhile(lambda row: not row, csv_reader(csv_file))
+    return rows_to_markdown(list(rows))
 
 
 # builds the table, shared with xlsx_md
